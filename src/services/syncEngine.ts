@@ -7,7 +7,22 @@ let isSyncInProgress = false;
  * Attempt to upload a single encounter to Google Drive.
  * Fails safely if offline or if no valid access token exists.
  */
-export async function syncSingleEncounter(encounterId: string): Promise<boolean> {
+const syncByEncounter = new Map<string, Promise<boolean>>();
+
+export function syncSingleEncounter(encounterId: string): Promise<boolean> {
+  const previous = syncByEncounter.get(encounterId);
+  const next = (previous ? previous.catch(() => false) : Promise.resolve()).then(
+    () => uploadCurrentEncounter(encounterId)
+  );
+  syncByEncounter.set(encounterId, next);
+  const clear = () => {
+    if (syncByEncounter.get(encounterId) === next) syncByEncounter.delete(encounterId);
+  };
+  void next.then(clear, clear);
+  return next;
+}
+
+async function uploadCurrentEncounter(encounterId: string): Promise<boolean> {
   const encounter = await db.encounters.get(encounterId);
   if (!encounter) return false;
 
@@ -49,7 +64,17 @@ export async function syncSingleEncounter(encounterId: string): Promise<boolean>
       imageBlob
     );
 
-    await updateSyncStatus(encounterId, 'SYNCED', { remoteJsonId, remoteImageId });
+    const currentVersionSynced = await db.transaction('rw', db.encounters, async () => {
+      const current = await db.encounters.get(encounterId);
+      if (!current) return false;
+      if ((current.contentRevision ?? 0) !== (encounter.contentRevision ?? 0)) {
+        await updateSyncStatus(encounterId, 'LOCAL_ONLY', { remoteJsonId, remoteImageId });
+        return false;
+      }
+      await updateSyncStatus(encounterId, 'SYNCED', { remoteJsonId, remoteImageId });
+      return true;
+    });
+    if (!currentVersionSynced) return false;
     await logAudit('UPLOAD_SUCCESSFUL', encounterId, { remoteJsonId, remoteImageId });
     return true;
   } catch (err: any) {
@@ -82,7 +107,7 @@ export async function processSyncQueue(): Promise<{ total: number; succeeded: nu
   try {
     const unsyncedEncounters = await db.encounters
       .where('syncStatus')
-      .anyOf(['LOCAL_ONLY', 'SYNC_ERROR'])
+      .anyOf(['LOCAL_ONLY', 'SYNC_ERROR', 'SYNCING'])
       .toArray();
 
     for (const enc of unsyncedEncounters) {

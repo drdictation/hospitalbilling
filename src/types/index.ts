@@ -4,6 +4,14 @@ export type PatientMatchStatus = 'UNIDENTIFIED' | 'PROBABLE' | 'CONFIRMED' | 'MA
 
 export type BillingStatus = 'UNBILLED' | 'EXPORTED';
 
+export type IdentityField = 'patientName' | 'mrn' | 'dob';
+export type IdentityDraft = Partial<Record<IdentityField, string>>;
+export type EncounterEdit = {
+  identity: IdentityDraft;
+  hospital?: string;
+  mbsCodes?: string[];
+};
+
 export interface Encounter {
   id: string; // UUIDv4
   capturedAt: string; // ISO string
@@ -21,6 +29,8 @@ export interface Encounter {
   billingStatus: BillingStatus;
   exportId?: string;
   notes?: string;
+  manualIdentity?: IdentityDraft;
+  contentRevision?: number;
   extractedData?: {
     mrn?: string;
     patientName?: string;

@@ -3,10 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { 
   db, 
   initializeSettings, 
-  persistEncounterLocally, 
-  logAudit 
+  persistEncounterLocally,
 } from './db';
-import type { AppSettings, CompressedImageResult, Encounter, ImageBlob, Patient } from './types';
+import type { AppSettings, CompressedImageResult, Encounter, EncounterEdit, ImageBlob, Patient } from './types';
 import { Header } from './components/Header';
 import { CaptureSection } from './components/CaptureSection';
 import { EncounterList } from './components/EncounterList';
@@ -20,6 +19,7 @@ import {
   setupSyncLifecycleListeners 
 } from './services/syncEngine';
 import { processEncounterIdentity } from './services/extractionPipeline';
+import { saveEncounterEdit } from './services/encounterEditing';
 
 export const App: React.FC = () => {
   const [isSyncing, setIsSyncing] = useState(false);
@@ -179,23 +179,10 @@ export const App: React.FC = () => {
     }
   };
 
-  // Handle quick edit on an encounter
-  const handleUpdateEncounter = async (encounterId: string, updates: Partial<Encounter>) => {
-    await db.encounters.update(encounterId, {
-      ...updates,
-      updatedAt: new Date().toISOString(),
-    });
-    await logAudit('RECORD_EDITED', encounterId, updates);
-    // If was edited, trigger eager re-sync
-    syncSingleEncounter(encounterId).catch(() => {});
-  };
-
-  // Handle updating patient details directly
-  const handleUpdatePatient = async (patientId: string, updates: Partial<Patient>) => {
-    await db.patients.update(patientId, {
-      ...updates,
-      updatedAt: new Date().toISOString(),
-    });
+  const handleSaveEdit = async (encounterId: string, edit: EncounterEdit) => {
+    if (await saveEncounterEdit(encounterId, edit)) {
+      syncSingleEncounter(encounterId).catch(() => {});
+    }
   };
 
   // Handle settings update
@@ -232,8 +219,7 @@ export const App: React.FC = () => {
           patients={patientsMap}
           imageBlobs={imageBlobsMap}
           onRetrySync={handleRetrySingleSync}
-          onUpdateEncounter={handleUpdateEncounter}
-          onUpdatePatient={handleUpdatePatient}
+          onSaveEdit={handleSaveEdit}
           onViewImage={(url) => setSelectedImageModalUrl(url)}
         />
       </main>

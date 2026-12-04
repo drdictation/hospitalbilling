@@ -15,7 +15,7 @@ export interface ParsedStickerData {
 export function normalizeDobString(dateStr: string): string | undefined {
   if (!dateStr) return undefined;
 
-  // Handle textual month e.g. "30 Jan 1953"
+  // Handle a textual month.
   const textMonthMatch = dateStr.match(/^([0-9]{1,2})\s+([A-Za-z]{3,9})\s+([0-9]{4})$/);
   if (textMonthMatch) {
     const day = textMonthMatch[1].padStart(2, '0');
@@ -27,7 +27,7 @@ export function normalizeDobString(dateStr: string): string | undefined {
     }
   }
 
-  // Handle numeric e.g. 12/02/1963 or 30/05/83 or 19-05-78
+  // Handle numeric dates with two- or four-digit years.
   const parts = dateStr.split(/[\/\-\.]/);
   if (parts.length === 3) {
     const day = parts[0].padStart(2, '0');
@@ -96,7 +96,7 @@ export function parseStickerText(
 
   // 2. OCR EXTRACTION FOR MRN
   if (!mrn) {
-    // Look for EPW UR: 2320677 or UR: 581670 or UR: 174079
+    // Look for a labelled UR number.
     const urMatch = rawText.match(/(?:EPW\s+)?UR[:\s#]+([0-9]{6,8})/i);
     if (urMatch) {
       mrn = urMatch[1];
@@ -113,13 +113,13 @@ export function parseStickerText(
   }
 
   // 3. OCR EXTRACTION FOR DOB
-  // A. Labeled DOB: e.g. DOB: 12/02/1963, DOB:02/11/1974, DoB:27/07/1950, D.o.B.: 19/05/78, Date of Birth: 22/10/1994
+  // A. Date of birth with a label and numeric separators.
   const labeledDob = rawText.match(/(?:DOB|DoB|D\.o\.B\.|Date of Birth)[:\s]*([0-9]{1,2}[\/\-\.][0-9]{1,2}[\/\-\.](?:19|20)?[0-9]{2})/i);
   if (labeledDob) {
     dob = normalizeDobString(labeledDob[1]);
   }
 
-  // B. Textual Month e.g. "Date of Birth 30 Jan 1953"
+  // B. Date of birth with a textual month.
   if (!dob) {
     const textualDob = rawText.match(/(?:Date of Birth|DOB)[:\s]*([0-9]{1,2}\s+[A-Za-z]{3,9}\s+[0-9]{4})/i);
     if (textualDob) {
@@ -127,7 +127,7 @@ export function parseStickerText(
     }
   }
 
-  // C. Hobson's Bay format: unlabeled date followed by age "( 42Y)" e.g. "30/05/83 ( 42Y)"
+  // C. Unlabelled date of birth followed by age.
   if (!dob) {
     const ageFollowedDob = rawText.match(/\b([0-9]{1,2}[\/\-\.][0-9]{1,2}[\/\-\.][0-9]{2,4})\s*(?:\(\s*[0-9]{1,2}Y?\s*\)|\(Age)/i);
     if (ageFollowedDob) {
@@ -136,7 +136,7 @@ export function parseStickerText(
   }
 
   // 4. OCR EXTRACTION FOR PATIENT NAME
-  // Strategy A: Front Sheet format: "Surname: FERNANDO", "Firstname: KALUHANNDIGE"
+  // Strategy A: front sheet with separate surname and given name fields.
   const surnameField = rawText.match(/Surname:\s*([A-Z\u00C0-\u017F\s\'-]+)/i);
   const firstnameField = rawText.match(/Firstname:\s*([A-Z\u00C0-\u017F\s\'-]+)/i);
   if (surnameField && firstnameField) {
@@ -145,12 +145,12 @@ export function parseStickerText(
     name = `${sur.toUpperCase()}, ${formatProperCase(first)}`;
   }
 
-  // Strategy B: Comma format: "CREMONA, MS DIJANA UR: 174079" or "Burne, Ms Tanya < >"
+  // Strategy B: surname and given names separated by a comma.
   if (!name) {
     const commaMatch = rawText.match(/([A-Z\u00C0-\u017F\s\'-]{2,25}),\s*(?:MR|MRS|MS|MISS|DR|PROF)?\s*([A-Z\u00C0-\u017F\s\'-]{2,25})/i);
     if (commaMatch) {
       const rawSurname = commaMatch[1].trim();
-      // Ignore if captured hospital header or "Ref MIRZA"
+      // Ignore probable hospital headers or reference labels.
       if (!rawSurname.includes('HOSP') && !rawSurname.includes('PATIENT') && !rawSurname.includes('REF')) {
         let cleanFirst = cleanTitle(commaMatch[2])
           .replace(/\b(UR|A)\b.*$/i, '')
@@ -164,8 +164,8 @@ export function parseStickerText(
   }
 
   // Strategy C: Multi-line St Vincent's format:
-  // e.g. Line 1: "MARINIER DOB: 12/02/1963", Line 2: "MR GLEN ANTHONY Sex M/ Gender M"
-  // or Line 1: "O’BRYAN", Line 2: "SUZANNE GAEL"
+  // Surname and optional date label on the first line, given names on the next.
+  // Also accepts a surname alone on the first line.
   if (!name) {
     for (let i = 0; i < lines.length - 1; i++) {
       const line1 = lines[i].trim();
@@ -191,7 +191,7 @@ export function parseStickerText(
     }
   }
 
-  // Strategy D: Title + Given + Surname e.g. "Mr Clinton HAYDEN"
+  // Strategy D: title, given name, then surname.
   if (!name) {
     const titleGivenSur = rawText.match(/(?:Mr|Mrs|Ms|Miss|Dr)\s+([A-Za-z]+)\s+([A-Z]{2,20})/);
     if (titleGivenSur) {
@@ -199,7 +199,7 @@ export function parseStickerText(
     }
   }
 
-  // Strategy E: "LAU Mr Chin Man" on single line
+  // Strategy E: surname, title, then given names.
   if (!name) {
     const surTitleGiven = rawText.match(/([A-Z]{2,20})\s+(?:Mr|Mrs|Ms|Miss|Dr)\s+([A-Za-z\s]{3,25})/);
     if (surTitleGiven) {

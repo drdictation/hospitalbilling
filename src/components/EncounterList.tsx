@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CheckCircle, Clock } from 'lucide-react';
-import type { Encounter, ImageBlob, Patient } from '../types';
+import type { Encounter, EncounterEdit, ImageBlob, Patient } from '../types';
 import { EncounterCard } from './EncounterCard';
 
 interface EncounterListProps {
@@ -8,8 +8,7 @@ interface EncounterListProps {
   patients?: Record<string, Patient>;
   imageBlobs: Record<string, ImageBlob>;
   onRetrySync: (encounterId: string) => void;
-  onUpdateEncounter: (encounterId: string, updates: Partial<Encounter>) => void;
-  onUpdatePatient?: (patientId: string, updates: Partial<Patient>) => void;
+  onSaveEdit: (encounterId: string, edit: EncounterEdit) => Promise<void>;
   onViewImage: (dataUrl: string) => void;
 }
 
@@ -22,8 +21,7 @@ export const EncounterList: React.FC<EncounterListProps> = ({
   patients = {},
   imageBlobs,
   onRetrySync,
-  onUpdateEncounter,
-  onUpdatePatient,
+  onSaveEdit,
   onViewImage,
 }) => {
   const [activeTab, setActiveTab] = useState<FilterTab>('today');
@@ -133,8 +131,7 @@ export const EncounterList: React.FC<EncounterListProps> = ({
               patient={enc.patientId ? patients[enc.patientId] : undefined}
               imageBlob={imageBlobs[enc.imageBlobId]}
               onRetrySync={onRetrySync}
-              onUpdateEncounter={onUpdateEncounter}
-              onUpdatePatient={onUpdatePatient}
+              onSaveEdit={onSaveEdit}
               onViewImage={onViewImage}
             />
           ))

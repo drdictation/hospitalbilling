@@ -46,13 +46,7 @@ export async function processEncounterIdentity(encounterId: string): Promise<voi
   const imageBlob = await db.imageBlobs.get(encounter.imageBlobId);
   if (!imageBlob) return;
 
-  // Mark status as processing so UI can show discrete indicator if viewed
-  await db.encounters.update(encounterId, {
-    extractedData: {
-      ...encounter.extractedData,
-      isProcessing: true,
-    },
-  });
+  await db.encounters.update(encounterId, { 'extractedData.isProcessing': true });
 
   try {
     // Step 1: Scan for Barcodes (Native BarcodeDetector / ZXing fallback)
@@ -83,10 +77,7 @@ export async function processEncounterIdentity(encounterId: string): Promise<voi
     // Fallback safely to MANUAL_REVIEW without deleting or corrupting encounter
     await db.encounters.update(encounterId, {
       patientMatchStatus: 'MANUAL_REVIEW',
-      extractedData: {
-        isProcessing: false,
-        rawText: 'Processing failed',
-      },
+      'extractedData.isProcessing': false,
       updatedAt: new Date().toISOString(),
     });
 

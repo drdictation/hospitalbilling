@@ -12,7 +12,7 @@ import {
   User,
   Sparkles
 } from 'lucide-react';
-import type { Encounter, ImageBlob, Patient } from '../types';
+import type { Encounter, EncounterEdit, IdentityDraft, IdentityField, ImageBlob, Patient } from '../types';
 import { formatAustralianDate, formatMelbourneTime } from '../utils/dateUtils';
 
 interface EncounterCardProps {
@@ -20,8 +20,7 @@ interface EncounterCardProps {
   patient?: Patient;
   imageBlob?: ImageBlob;
   onRetrySync: (encounterId: string) => void;
-  onUpdateEncounter: (encounterId: string, updates: Partial<Encounter>) => void;
-  onUpdatePatient?: (patientId: string, updates: Partial<Patient>) => void;
+  onSaveEdit: (encounterId: string, edit: EncounterEdit) => Promise<void>;
   onViewImage: (dataUrl: string) => void;
 }
 
@@ -30,58 +29,63 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
   patient,
   imageBlob,
   onRetrySync,
-  onUpdateEncounter,
-  onUpdatePatient,
+  onSaveEdit,
   onViewImage,
 }) => {
   const [isEditing, setIsEditing] = useState(false);
-  const [editCodes, setEditCodes] = useState(encounter.mbsCodes.join(', '));
-  const [editHospital, setEditHospital] = useState(encounter.hospital);
-  const [editPatientName, setEditPatientName] = useState(patient?.name || encounter.extractedData?.patientName || '');
-  const [editMrn, setEditMrn] = useState(patient?.mrn || encounter.extractedData?.mrn || '');
-  const [editDob, setEditDob] = useState(patient?.dob || encounter.extractedData?.dob || '');
+  const [draft, setDraft] = useState<IdentityDraft>({});
+  const [draftCodes, setDraftCodes] = useState<string>();
+  const [draftHospital, setDraftHospital] = useState<string>();
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState<string>();
 
+  const displayName = encounter.manualIdentity?.patientName ??
+    ((patient?.name && !/^UNKNOWN(?: PATIENT)?$/i.test(patient.name) ? patient.name : '') ||
+      encounter.extractedData?.patientName);
+  const displayMrn = encounter.manualIdentity?.mrn ?? (patient?.mrn || encounter.extractedData?.mrn);
+  const displayDob = encounter.manualIdentity?.dob ?? (patient?.dob || encounter.extractedData?.dob);
+  const codesText = encounter.mbsCodes.join(', ');
+  const editCodes = draftCodes ?? codesText;
+  const editHospital = draftHospital ?? encounter.hospital;
 
-  const handleSaveEdit = () => {
-    const codes = editCodes
-      .split(',')
-      .map((c) => c.trim())
-      .filter(Boolean);
+  const updateDraft = (field: IdentityField, value: string) =>
+    setDraft((previous) => ({ ...previous, [field]: value }));
 
-    if (codes.length === 0) {
-      alert('Must have at least one MBS code');
-      return;
-    }
-
-    // Update encounter
-    onUpdateEncounter(encounter.id, {
-      hospital: editHospital,
-      mbsCodes: codes,
-      syncStatus: encounter.syncStatus === 'SYNCED' ? 'LOCAL_ONLY' : encounter.syncStatus,
-      patientMatchStatus: editMrn ? 'CONFIRMED' : encounter.patientMatchStatus,
-      extractedData: {
-        ...encounter.extractedData,
-        patientName: editPatientName,
-        mrn: editMrn,
-        dob: editDob,
-      },
-    });
-
-    // Update patient if linked
-    if (patient && onUpdatePatient) {
-      onUpdatePatient(patient.id, {
-        name: editPatientName,
-        mrn: editMrn,
-        dob: editDob,
-      });
-    }
-
-    setIsEditing(false);
+  const openEdit = () => {
+    setDraft({});
+    setDraftCodes(undefined);
+    setDraftHospital(undefined);
+    setEditError(undefined);
+    setIsEditing(true);
   };
 
-  const displayName = patient?.name || encounter.extractedData?.patientName;
-  const displayMrn = patient?.mrn || encounter.extractedData?.mrn;
-  const displayDob = patient?.dob || encounter.extractedData?.dob;
+  const handleSaveEdit = async () => {
+    if (savingEdit) return;
+    const codes = editCodes.split(',').map((code) => code.trim()).filter(Boolean);
+    if (codes.length === 0) {
+      setEditError('Enter at least one MBS code.');
+      return;
+    }
+    if (!editHospital.trim()) {
+      setEditError('Enter a hospital.');
+      return;
+    }
+    setSavingEdit(true);
+    setEditError(undefined);
+    try {
+      await onSaveEdit(encounter.id, {
+        identity: draft,
+        hospital: draftHospital?.trim() === encounter.hospital ? undefined : draftHospital?.trim(),
+        mbsCodes: draftCodes === undefined || codes.join(', ') === codesText ? undefined : codes,
+      });
+      setIsEditing(false);
+    } catch {
+      setEditError('The changes were not saved. Please try again.');
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
   const isProcessing = encounter.extractedData?.isProcessing;
 
   return (
@@ -168,7 +172,7 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
 
             {/* Edit Button */}
             <button
-              onClick={() => setIsEditing(!isEditing)}
+              onClick={() => isEditing ? setIsEditing(false) : openEdit()}
               className="p-1 rounded-md text-slate-400 hover:text-slate-200 hover:bg-slate-800 transition-colors"
               title="Edit Encounter"
             >
@@ -242,7 +246,7 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
             <div className="flex items-center gap-1">
               {encounter.patientMatchStatus === 'MANUAL_REVIEW' && (
                 <button
-                  onClick={() => setIsEditing(true)}
+                  onClick={openEdit}
                   className="text-[10px] font-bold text-rose-300 hover:text-white bg-rose-950/50 hover:bg-rose-900/60 px-2 py-0.5 rounded border border-rose-800/60 transition-colors"
                 >
                   Resolve
@@ -278,8 +282,8 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
               <input
                 type="text"
                 placeholder="SURNAME, Given"
-                value={editPatientName}
-                onChange={(e) => setEditPatientName(e.target.value)}
+                value={draft.patientName ?? displayName ?? ''}
+                onChange={(e) => updateDraft('patientName', e.target.value)}
                 className="w-full px-2 py-1 text-xs bg-slate-800 rounded border border-slate-700 text-slate-200"
               />
             </div>
@@ -287,9 +291,9 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
               <label className="text-[10px] text-slate-400">MRN / UR Number</label>
               <input
                 type="text"
-                placeholder="e.g. 581670"
-                value={editMrn}
-                onChange={(e) => setEditMrn(e.target.value)}
+                placeholder="MRN / UR"
+                value={draft.mrn ?? displayMrn ?? ''}
+                onChange={(e) => updateDraft('mrn', e.target.value)}
                 className="w-full px-2 py-1 text-xs bg-slate-800 rounded border border-slate-700 text-slate-200 font-mono"
               />
             </div>
@@ -301,8 +305,8 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
               <input
                 type="text"
                 placeholder="DD/MM/YYYY"
-                value={editDob}
-                onChange={(e) => setEditDob(e.target.value)}
+                value={draft.dob ?? displayDob ?? ''}
+                onChange={(e) => updateDraft('dob', e.target.value)}
                 className="w-full px-2 py-1 text-xs bg-slate-800 rounded border border-slate-700 text-slate-200"
               />
             </div>
@@ -311,7 +315,7 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
               <input
                 type="text"
                 value={editHospital}
-                onChange={(e) => setEditHospital(e.target.value)}
+                onChange={(e) => setDraftHospital(e.target.value)}
                 className="w-full px-2 py-1 text-xs bg-slate-800 rounded border border-slate-700 text-slate-200"
               />
             </div>
@@ -322,11 +326,12 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
             <input
               type="text"
               value={editCodes}
-              onChange={(e) => setEditCodes(e.target.value)}
+              onChange={(e) => setDraftCodes(e.target.value)}
               className="w-full px-2 py-1 text-xs bg-slate-800 rounded border border-slate-700 text-slate-200"
             />
           </div>
 
+          {editError && <p role="alert" className="text-xs text-rose-400">{editError}</p>}
           <div className="flex items-center justify-end gap-2 pt-1">
             <button
               onClick={() => setIsEditing(false)}
@@ -336,6 +341,7 @@ export const EncounterCard: React.FC<EncounterCardProps> = ({
             </button>
             <button
               onClick={handleSaveEdit}
+              disabled={savingEdit}
               className="px-3 py-1 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white"
             >
               Save Changes

@@ -86,13 +86,9 @@
   * Two-way reconciliation engine + offline ward simulation mode.
 * **Phase 3 (Patient Identity & Deterministic OCR):** Complete and verified against real clinical stickers.
   * Native hardware `BarcodeDetector` (Safari 17+ on iPhone) + lazy-loaded `@zxing/library` fallback.
-  * Asynchronous background Tesseract WASM OCR in Web Worker (non-blocking save).
-  * Calibrated regex parser for Victorian hospital formats:
-    * **St Vincent's Private:** `UR: 581670`, `MARINIER`, `MR GLEN ANTHONY`, `DOB: 12/02/1963`, Medicare.
-    * **Epworth Freemasons:** `EPW UR: 2320677`, `Burne, Ms Tanya`, `DOB:02/11/1974`, Medicare.
-    * **Hobson's Bay Sydenham:** `CREMONA, MS DIJANA`, `UR: 174079`, `30/05/83`, Medicare.
-    * **St Vincent's Public:** Barcode/UR `1522498`, `O’BRYAN`, `SUZANNE GAEL`, `DoB:27/07/1950`.
-    * **Patient Registration Forms & EMR screens:** Parsed and normalized.
+  * OCR normalizes patient labels into local encounter fields.
+  * Supported shapes include labelled surname/given names, comma-separated names, multi-line labels, and labelled or age-adjacent dates of birth.
+  * Keep real sticker transcriptions out of the source repository; use only invented test fixtures.
   * Deterministic 3-tier patient matching (`src/services/patientMatcher.ts`):
     * Compound Dexie index: `[primaryHospital+mrn]`.
     * Automatic patient linking and zero-guess exception queue (`MANUAL_REVIEW`).

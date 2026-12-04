@@ -12,7 +12,7 @@ export interface MatchResult {
 
 /**
  * Deterministically match an encounter to an existing patient or create a new one.
- * 
+ *
  * Strict Hierarchy:
  * 1. Strong Match (Automatic): Same Hospital + MRN -> Match/Link immediately.
  * 2. Probable Match: Name + DOB match an existing patient record -> Link with PROBABLE status.
@@ -22,12 +22,38 @@ export async function matchAndLinkPatient(
   encounterId: string,
   parsed: ParsedStickerData
 ): Promise<MatchResult> {
+  return db.transaction('rw', [db.encounters, db.patients, db.auditLogs], () =>
+    matchInTransaction(encounterId, parsed)
+  );
+}
+
+async function matchInTransaction(encounterId: string, parsed: ParsedStickerData): Promise<MatchResult> {
   const encounter = await db.encounters.get(encounterId);
   if (!encounter) {
     throw new Error(`Encounter ${encounterId} not found.`);
   }
 
   const nowIso = new Date().toISOString();
+  // A clinician changed the identity. Preserve touched fields, use OCR only as
+  // a suggestion for untouched fields, and do not auto-link on this scan.
+  if (encounter.manualIdentity && Object.keys(encounter.manualIdentity).length) {
+    await db.encounters.update(encounterId, {
+      extractedData: {
+        ...encounter.extractedData,
+        ...(parsed.name ? { patientName: parsed.name } : {}),
+        ...(parsed.dob ? { dob: parsed.dob } : {}),
+        ...(parsed.mrn ? { mrn: parsed.mrn } : {}),
+        ...encounter.manualIdentity,
+        extractedAt: nowIso,
+        isProcessing: false,
+      },
+      patientMatchStatus: 'MANUAL_REVIEW',
+      contentRevision: (encounter.contentRevision ?? 0) + 1,
+      syncStatus: 'LOCAL_ONLY',
+      updatedAt: nowIso,
+    });
+    return { patientMatchStatus: 'MANUAL_REVIEW' };
+  }
   let matchedPatient: Patient | undefined;
   let matchStatus: PatientMatchStatus = 'UNIDENTIFIED';
 
@@ -48,7 +74,7 @@ export async function matchAndLinkPatient(
       // Patient already exists! Link this encounter
       matchStatus = 'CONFIRMED';
       const updatedEncounterIds = Array.from(new Set([...matchedPatient.encounterIds, encounter.id]));
-      
+
       const updates: Partial<Patient> = {
         encounterIds: updatedEncounterIds,
         updatedAt: nowIso,
@@ -139,6 +165,8 @@ export async function matchAndLinkPatient(
   await db.encounters.update(encounterId, {
     patientId: matchedPatient?.id,
     patientMatchStatus: matchStatus,
+    contentRevision: (encounter.contentRevision ?? 0) + 1,
+    syncStatus: 'LOCAL_ONLY',
     extractedData: {
       mrn: parsed.mrn || matchedPatient?.mrn,
       patientName: parsed.name || matchedPatient?.name,
